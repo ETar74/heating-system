@@ -242,7 +242,9 @@ void Sensors::saveAllAddresses() {
 
 // ===== Опрос температур =====
 float Sensors::readRole(const DeviceAddress &addr, bool &valid) {
-    if (isZeroAddress(addr)) { valid = false; return 0.0; }
+   // if (isZeroAddress(addr)) { valid = false; return 0.0; }
+    // Если адрес нулевой (датчик не найден или отключен), возвращаем стандартную ошибку DS18B20
+    if (isZeroAddress(addr)) { valid = false; return -127.0; }
     float t = dallas.getTempC(addr);
     valid = isValidTemperature(t);
     return t;
@@ -255,11 +257,19 @@ bool Sensors::isValidTemperature(float temp) {
 void Sensors::update() {
     dallas.requestTemperatures();
 
+    // Читаем данные
     data.room        = readRole(addresses.room,        data.room_valid);
     data.boiler      = readRole(addresses.boiler,      data.boiler_valid);
     data.floor       = readRole(addresses.floor,       data.floor_valid);
     data.accumulator = readRole(addresses.accumulator, data.accumulator_valid);
     data.outdoor     = readRole(addresses.outdoor,     data.outdoor_valid);
+
+    // Если валидация не прошла (обрыв, КЗ, или 85.0), принудительно ставим -127
+    if (!data.room_valid) data.room = -127.0;
+    if (!data.boiler_valid) data.boiler = -127.0;
+    if (!data.floor_valid) data.floor = -127.0;
+    if (!data.accumulator_valid) data.accumulator = -127.0;
+    if (!data.outdoor_valid) data.outdoor = -127.0;
 
     data.lastUpdate = millis();
 

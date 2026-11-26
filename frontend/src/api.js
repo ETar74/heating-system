@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 // Базовый URL API (без хвостового /api и /)
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://80-66-89-208.nip.io:3000').replace(/\/+$/, '');
+// Локально: http://localhost:3000
+// В облаке: задаётся через VITE_API_URL в frontend/.env
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
 const API_URL = `${API_BASE}/api`;
 
@@ -32,7 +34,7 @@ api.interceptors.response.use(
         window.dispatchEvent(new CustomEvent('auth:unauthorized'));
         return Promise.reject(error);
       }
-      
+
       // 403 - нет прав → НЕ выбрасываем на логин, просто показываем ошибку
       if (error.response.status === 403) {
         const message = error.response.data?.error || 'Доступ запрещен. Недостаточно прав.';

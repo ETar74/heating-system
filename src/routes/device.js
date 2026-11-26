@@ -39,6 +39,8 @@ module.exports = function createDeviceRoutes({ prisma, broadcast, authenticateDe
         uptime: cache?.uptime,
         firmware: cache?.firmware || device.firmwareVersion,
         lastSync: cache?.lastSync,
+        deviceTime: cache?.deviceTime,
+        ntpSynced: cache?.ntpSynced,
       });
     } catch (error) {
       res.status(500).json({ error: error.message });
@@ -96,7 +98,7 @@ module.exports = function createDeviceRoutes({ prisma, broadcast, authenticateDe
   // ============================================
   router.post('/sync', authenticateDevice, async (req, res) => {
     try {
-      const { deviceId, uptime, firmware, settings, telemetry, device_status, phases, events } = req.body || {};
+      const { deviceId, uptime, firmware, settings, telemetry, device_status, phases, events, device_time, ntp_synced } = req.body || {};  // FIX-2026-12-06
 
       console.log(`📥 Sync from ${deviceId || 'unknown'} at ${new Date().toISOString()}`);
 
@@ -111,6 +113,9 @@ module.exports = function createDeviceRoutes({ prisma, broadcast, authenticateDe
           lastSync: new Date(),
           uptime,
           firmware,
+          // FIX-2026-12-06: время ESP32 и статус NTP
+          deviceTime: device_time || undefined,
+          ntpSynced: ntp_synced === undefined ? undefined : Boolean(ntp_synced),
         },
         create: {
           deviceId: deviceId || 'ESP32-001',
@@ -121,6 +126,9 @@ module.exports = function createDeviceRoutes({ prisma, broadcast, authenticateDe
           lastSync: new Date(),
           uptime,
           firmware,
+          // FIX-2026-12-06: время ESP32 и статус NTP
+          deviceTime: device_time || null,
+          ntpSynced: Boolean(ntp_synced),
         },
       });
 

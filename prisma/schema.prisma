@@ -106,6 +106,9 @@ model DeviceCache {
   lastSync     DateTime @default(now()) @map("last_sync")
   uptime       Int?
   firmware     String?
+  // FIX-2026-12-06: время ESP32 и статус NTP (для status bar UI)
+  deviceTime   Int?     @map("device_time")
+  ntpSynced    Boolean  @default(false) @map("ntp_synced")
   
   // 👇 ДОБАВЛЕНО: Поля для отслеживания статуса обновления прошивки
   firmwareVersion          String?

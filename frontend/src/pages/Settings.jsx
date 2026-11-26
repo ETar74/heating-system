@@ -3,6 +3,7 @@ import api from '../api';
 import './Settings.css';
 import { canEditSettings } from '../utils/permissions';
 import ScheduleSection from './ScheduleSection';
+import StatusBar from '../components/StatusBar'; // FIX-2026-12-06
 
 function Settings() {
   const [settings, setSettings] = useState([]);
@@ -12,6 +13,9 @@ function Settings() {
   const [originalValues, setOriginalValues] = useState({});
   const [deviceOnline, setDeviceOnline] = useState(true);
   const [lastSync, setLastSync] = useState(null);
+  const [deviceTime, setDeviceTime] = useState(null);
+  const [ntpSynced, setNtpSynced] = useState(null);
+  const [serverOnline, setServerOnline] = useState(false);
 
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const canEdit = canEditSettings(user.role);
@@ -31,9 +35,15 @@ function Settings() {
       const response = await api.get('/settings/can-edit');
       setDeviceOnline(response.data.canEdit);
       setLastSync(response.data.lastSync);
+      // FIX-2026-12-06: время ESP32 и статус NTP
+      const dev = await api.get('/device/status');
+      setDeviceTime(dev.data.deviceTime);
+      setNtpSynced(!!dev.data.ntpSynced);
+      setServerOnline(true);
     } catch (error) {
       console.error('Error loading device status:', error);
       setDeviceOnline(false);
+      setServerOnline(false);
     }
   };
 
@@ -150,9 +160,12 @@ function Settings() {
     <div className="settings-page">
       <div className="settings-header">
         <h1>Настройки</h1>
-        <div className={`device-status-badge ${deviceOnline ? 'online' : 'offline'}`}>
-          {deviceOnline ? 'ESP32 онлайн' : 'ESP32 оффлайн'}
-        </div>
+        <StatusBar
+          serverOnline={serverOnline}
+          deviceOnline={deviceOnline}
+          deviceTime={deviceTime}
+          ntpSynced={ntpSynced}
+        />
       </div>
 
       {/*     */}

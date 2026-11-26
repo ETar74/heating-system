@@ -255,6 +255,38 @@
   animation: pulse-offline 2s infinite;
 }
 
+/* ===== FIX-2026-12-06: Статус-бар (Сервер / ESP32 / время + NTP) на странице Настройки ===== */
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.status-bar .ws-status {
+  padding: 0.5rem 1rem;
+  border-radius: 20px;
+  font-size: 1rem; /* FIX-2026-12-06: шрифт +2pt (14px -> 16px) */
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-bar .ws-status.connected {
+  background: #d4edda;
+  color: #155724;
+  border: 1px solid #c3e6cb;
+}
+
+.status-bar .ws-status.disconnected {
+  background: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+}
+
+.status-bar-ntp {
+  font-weight: 600;
+}
+
 @keyframes pulse-offline {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.7; }

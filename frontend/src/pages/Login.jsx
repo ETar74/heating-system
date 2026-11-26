@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { auth } from '../api';
 import './Login.css';
 
@@ -7,6 +7,12 @@ function Login({ onLogin }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Принудительно очищаем поля при монтировании компонента
+  useEffect(() => {
+    setUsername('');
+    setPassword('');
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -23,6 +29,8 @@ function Login({ onLogin }) {
     } catch (error) {
       console.error('Ошибка авторизации:', error);
       setError(error.response?.data?.error || 'Ошибка входа');
+      // При ошибке очищаем пароль для безопасности
+      setPassword('');
     } finally {
       console.log('Окончание обработки авторизации');
       setLoading(false);
@@ -33,7 +41,8 @@ function Login({ onLogin }) {
     <div className="login-container">
       <div className="login-box">
         <h1>Система управления отоплением</h1>
-        <form onSubmit={handleSubmit}>
+        {/* autoComplete="off" для формы отключает автозаполнение браузера */}
+        <form onSubmit={handleSubmit} autoComplete="off">
           <div className="form-group">
             <label>Логин</label>
             <input
@@ -42,6 +51,7 @@ function Login({ onLogin }) {
               onChange={(e) => setUsername(e.target.value)}
               required
               disabled={loading}
+              autoComplete="username"
             />
           </div>
           <div className="form-group">
@@ -52,6 +62,8 @@ function Login({ onLogin }) {
               onChange={(e) => setPassword(e.target.value)}
               required
               disabled={loading}
+              /* new-password запрещает браузеру подставлять сохраненный старый пароль */
+              autoComplete="new-password" 
             />
           </div>
           {error && <div className="error">{error}</div>}

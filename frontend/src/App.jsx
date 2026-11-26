@@ -9,51 +9,33 @@ import Layout from './components/Layout';
 import { auth } from './api';
 import ParameterDetail from './pages/ParameterDetail';
 import CompareParameters from './pages/CompareParameters';
-//import { useEffect } from 'react';
 import { initWebSocket, disconnectWebSocket } from './websocket';
 
 function App() {
+  // Токен и пользователь хранятся только в памяти. При закрытии вкладки — сбрасываются.
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    checkAuth();
-  }, []);
+  const [token, setToken] = useState(null); 
+  const [loading, setLoading] = useState(false); // Загрузка больше не нужна при старте, так как мы не проверяем токен
 
   // Мягкий выход при 401 (истёк токен): без перезагрузки страницы
   useEffect(() => {
     const onUnauthorized = () => {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
       setUser(null);
+      setToken(null);
     };
     window.addEventListener('auth:unauthorized', onUnauthorized);
     return () => window.removeEventListener('auth:unauthorized', onUnauthorized);
   }, []);
 
-  const checkAuth = async () => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const response = await auth.me();
-      setUser(response.data);
-      localStorage.setItem('user', JSON.stringify(response.data)); // ← ДОБАВИТЬ
-    } catch (error) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user'); // ← ДОБАВИТЬ
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleLogin = (userData, token) => {
-    localStorage.setItem('token', token);
-    localStorage.setItem('user', JSON.stringify(userData)); // ← ДОБАВИТЬ
+  const handleLogin = (userData, authToken) => {
     setUser(userData);
+    setToken(authToken);
+    
+    // ВАЖНО: Если ваш api.js (интерцептор) берет токен из localStorage, 
+    // нам придется его туда положить, иначе запросы не будут авторизованы.
+    // Если вы можете переписать api.js, чтобы он брал токен из переменной, 
+    // то эту строку можно удалить.
+    localStorage.setItem('token', authToken); 
   };
 
   const handleLogout = async () => {
@@ -62,15 +44,16 @@ function App() {
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user'); // ← ДОБАВИТЬ
       setUser(null);
+      setToken(null);
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
     }
   };
 
-  if (loading) {
-    return <div className="loading">Загрузка...</div>;
-  }
+  // Если хотите, чтобы при обновлении страницы (F5) вас выкидывало на логин — 
+  // оставьте loading = false. 
+  // Если хотите сохранять сессию при F5, нужно вернуть проверку токена из localStorage.
 
   return (
     <BrowserRouter>
@@ -85,7 +68,7 @@ function App() {
           <Route path="settings" element={<Settings />} />
           <Route path="events" element={<Events />} />
           <Route path="parameter/:paramKey" element={<ParameterDetail />} />
-           <Route path="compare" element={<CompareParameters />} />
+          <Route path="compare" element={<CompareParameters />} />
           <Route path="users" element={
             user?.role === 'ADMIN' ? <Users /> : <Navigate to="/" />
           } />

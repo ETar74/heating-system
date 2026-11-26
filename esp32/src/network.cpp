@@ -171,6 +171,9 @@ String Network::buildSyncPayload() {
     doc["timestamp"] = millis() / 1000;
     doc["uptime"] = millis() / 1000;
     doc["firmware"] = FIRMWARE_VERSION;
+    // FIX-2026-12-06: device_time + ntp_synced in sync payload
+    doc["device_time"] = timekeeper.getUnixTimestamp();   // Unix
+    doc["ntp_synced"]  = timekeeper.isSynced();
 
     JsonObject settings = doc["settings"].to<JsonObject>();
     settings["boiler_temp_threshold_on"]  = s.boiler_threshold_on;

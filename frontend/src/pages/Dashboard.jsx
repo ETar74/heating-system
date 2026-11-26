@@ -4,6 +4,7 @@ import { telemetry, commands } from '../api';
 import api, { WS_URL } from '../api';
 import './Dashboard.css';
 import TempWidget from '../components/TempWidget';
+import StatusBar from '../components/StatusBar'; // FIX-2026-12-06
 import { canControlDevices } from '../utils/permissions';
 
 function Dashboard() {
@@ -230,9 +231,12 @@ function Dashboard() {
       {/* Шапка */}
       <div className="dashboard-header">
         <h1>Главная панель</h1>
-        <div className={`ws-status ${wsStatus}`}>
-          {wsStatus === 'connected' ? '🟢 Сервер: онлайн' : '🔴 Сервер: офлайн'}
-        </div>
+        <StatusBar
+          serverOnline={wsStatus === 'connected'}
+          deviceOnline={device.online}
+          deviceTime={device.deviceTime}
+          ntpSynced={device.ntpSynced}
+        />
       </div>
 
       
@@ -299,6 +303,7 @@ function Dashboard() {
               icon=""
               unit="°C"
               accentColor="#4facfe"
+              online={device.online} // FIX-2026-12-06
             />
           </div>
 
@@ -309,6 +314,7 @@ function Dashboard() {
               icon="🔥"
               unit="°C"
               accentColor="#f5576c"
+              online={device.online} // FIX-2026-12-06
             />
           </div>
 
@@ -319,6 +325,7 @@ function Dashboard() {
               icon=""
               unit="°C"
               accentColor="#43e97b"
+              online={device.online} // FIX-2026-12-06
             />
           </div>
 
@@ -329,6 +336,7 @@ function Dashboard() {
               icon=""
               unit="°C"
               accentColor="#667eea"
+              online={device.online} // FIX-2026-12-06
             />
           </div>
         </div>
@@ -337,12 +345,14 @@ function Dashboard() {
       {/* Улица — очень маленькая карточка (size-xs) */}
       <div className="section">
         <h2 className="section-title">🌤️ Улица</h2>
-        <div className="outdoor-card card size-xs">
-          <div className="outdoor-value">
-            {getValue('outdoor_temp') !== '—' ? `${getValue('outdoor_temp')} °C` : '—'}
+          <div className="outdoor-card card size-xs">
+            <div className={`outdoor-value ${getValue('outdoor_temp') <= -127 ? 'text-red-500' : ''}`}>
+              {getValue('outdoor_temp') <= -127 
+                ? 'Датчик не подключен' 
+                : (getValue('outdoor_temp') !== '—' ? `${getValue('outdoor_temp')} °C` : '—')}
+            </div>
+            <div className="outdoor-label">Температура на улице</div>
           </div>
-          <div className="outdoor-label">Температура на улице</div>
-        </div>
       </div>
 
       {/* Режим работы — статусы устройств */}
