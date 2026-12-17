@@ -118,8 +118,8 @@ uint32_t TimeKeeper::sendNTPPacket() {
             uint32_t epoch = secsSince1900 - SEVENTY_YEARS;
             
             // Применяем часовой пояс
-            epoch += (uint32_t)NTP_TIMEZONE * 3600;
-            if (NTP_DST) epoch += 3600;
+            //epoch += (uint32_t)NTP_TIMEZONE * 3600;
+            //if (NTP_DST) epoch += 3600;
             
             return epoch;
         }

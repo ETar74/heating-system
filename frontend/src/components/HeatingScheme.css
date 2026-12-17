@@ -1,0 +1,158 @@
+.scheme-container {
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+  background-color: #f8f9fa;
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+}
+
+.heating-svg {
+  width: 100%;
+  height: auto;
+  font-family: Arial, sans-serif;
+}
+
+/* --- Трубы --- */
+.pipe {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 0.5s ease;
+}
+
+.pipe.inactive {
+  stroke: #d1d5db; 
+}
+
+.pipe.active-red {
+  stroke: #ef4444;
+  stroke-dasharray: 12 12;
+  animation: flow-forward 1s linear infinite;
+}
+
+.pipe.active-blue {
+  stroke: #3b82f6;
+  stroke-dasharray: 12 12;
+  animation: flow-backward 1s linear infinite;
+}
+
+/* Новый класс для обратного направления (Тёплый пол) */
+.pipe.active-blue-reverse {
+  stroke: #3b82f6;
+  stroke-dasharray: 12 12;
+  animation: flow-forward 1s linear infinite; 
+}
+
+@keyframes flow-forward {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes flow-backward {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 24; }
+}
+
+/* --- Элементы --- */
+.tank, .boiler, .consumer {
+  fill: #ffffff;
+  stroke: #374151;
+  stroke-width: 4;
+}
+
+.tank {
+  fill: #e5e7eb;
+}
+
+.label-text {
+  font-size: 24px;
+  font-weight: bold;
+  fill: #1f2937;
+}
+
+/* --- Змеевики --- */
+.coil {
+  fill: none;
+  stroke: #000000;
+  stroke-width: 6;
+  transition: stroke 0.3s ease, filter 0.3s ease;
+}
+
+/* --- ТЭН --- */
+.heater-path {
+  fill: none;
+  stroke: #000000;
+  stroke-width: 6;
+  transition: stroke 0.3s ease, filter 0.3s ease;
+}
+
+.heater-text {
+  fill: #1f2937;
+  transition: fill 0.3s ease;
+}
+
+.heater-element.active .heater-path {
+  stroke: #ef4444 !important;
+  filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.8));
+  animation: heat-pulse 0.75s infinite alternate !important;
+}
+
+.heater-element.active .heater-text {
+  fill: #ef4444 !important;
+}
+
+@keyframes heat-pulse {
+  from { filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.5)); }
+  to { filter: drop-shadow(0 0 12px rgba(239, 68, 68, 1)); }
+}
+
+/* --- Насосы --- */
+.pump-group {
+  transition: all 0.3s ease;
+}
+
+.pump-circle {
+  fill: #ffffff;
+  stroke: #374151;
+  stroke-width: 4;
+  transition: all 0.3s ease;
+}
+
+.pump-blades {
+  stroke: #374151;
+  stroke-width: 3;
+  transition: all 0.3s ease;
+}
+
+.pump-group.on .pump-circle {
+  fill: #10b981; 
+  stroke: #047857;
+}
+
+.pump-group.on .pump-blades {
+  stroke: #ffffff;
+  animation: spin 1.5s linear infinite;
+  transform-origin: 0px 0px; /* ТОЧНЫЙ ЦЕНТР ДЛЯ ВРАЩЕНИЯ */
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* --- Клапан --- */
+.valve-body {
+  fill: #e5e7eb;
+  stroke: #374151;
+  stroke-width: 3;
+}
+.valve-center {
+  fill: #374151;
+}
+
+.fire-icon {
+  font-size: 32px;
+}

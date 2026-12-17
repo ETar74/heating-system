@@ -68,72 +68,76 @@ void Network::checkWiFi() {
 }
 
 void Network::update() {
-    // 🚀 НОВОЕ: Если WebSocket только что подключился, сразу проверяем команды
+    // 🚀 Если WebSocket только что подключился — сразу проверяем команды
     extern bool wsJustConnected;
     if (wsJustConnected) {
         wsJustConnected = false;
         Serial.println("[Network] WebSocket reconnected, checking pending commands...");
-        fetchCommands();  // Немедленно проверяем pending команды
+        fetchCommands();
     }
+
     checkWiFi();
+
     // Periodic OTA check (once per hour)
     if (millis() - lastOtaCheck >= OTA_CHECK_INTERVAL_MS) {
         checkOtaUpdate();
     }
+
+    // 🛑 Буферизация работает ВСЕГДА, когда нет связи с сервером,
+    // даже если Wi-Fi отключён. Но только если NTP синхронизирован.
+    bool needBuffer = (!wifiConnected) || (!serverConnected);
+    if (needBuffer) {
+        if (millis() - lastBufferedTime >= BUFFER_INTERVAL_MS) {
+            if (!timekeeper.isSynced()) {
+                Serial.println("[Network] ⚠️ NTP not synced, skip buffering");
+            } else {
+                SensorData d = sensors.getData();
+                float vals[5] = { d.room, d.boiler, d.floor, d.accumulator, d.outdoor };
+                uint32_t ts = timekeeper.getUnixTimestamp();
+                storeTelemetry(ts, vals);
+                lastBufferedTime = millis();
+                Serial.printf("[Network] 💾 Buffered telemetry while offline (records=%u, used=%u, free=%u)\n",
+                              telIndex.validCount,
+                              telIndex.writeOffset,
+                              (unsigned)(TELEMETRY_BUFFER_SIZE - telIndex.writeOffset));
+            }
+        }
+    }
+
+    // Если Wi-Fi нет — выходим (буфер уже записан)
     if (!wifiConnected) {
-        // Если Wi-Fi отключен, проверяем периодически (не используем backoff для Wi-Fi)
         if (millis() - lastWifiCheck >= WIFI_CHECK_INTERVAL) {
             checkWiFi();
         }
         return;
     }
 
-    // Если подключены к Wi-Fi, но нет соединения с сервером, используем backoff
+    // Если Wi-Fi есть, но сервер недоступен — backoff + попытки sync
     if (!serverConnected) {
-        // Store telemetry every 2 minutes when disconnected
-        if (millis() - lastBufferedTime >= BUFFER_INTERVAL_MS) {
-            SensorData d = sensors.getData();
-            float vals[5] = { d.room, d.boiler, d.floor, d.accumulator, d.outdoor };
-            uint32_t ts = millis() / 1000; // seconds since boot
-            storeTelemetry(ts, vals);
-            lastBufferedTime = millis();
-        }
-
         if (retryDelay == 0) {
-            // Первая попытка - устанавливаем начальную задержку
             retryDelay = NETWORK_BASE_RETRY_MS;
             retryCount = 0;
         }
-
         if (millis() - lastHeartbeat >= retryDelay) {
             lastHeartbeat = millis();
             if (syncWithServer()) {
-                // Успех - сбрасываем backoff
                 retryDelay = 0;
                 retryCount = 0;
             } else {
-                // Неудача - увеличиваем задержку
                 retryCount++;
-                if (retryCount >= NETWORK_MAX_RETRIES) {
-                    retryCount = NETWORK_MAX_RETRIES;
-                }
-                // Экспоненциальная задержка с ограничением
+                if (retryCount >= NETWORK_MAX_RETRIES) retryCount = NETWORK_MAX_RETRIES;
                 retryDelay = (uint32_t)(NETWORK_BASE_RETRY_MS * pow(NETWORK_RETRY_MULTIPLIER, retryCount));
-                if (retryDelay > NETWORK_MAX_RETRY_MS) {
-                    retryDelay = NETWORK_MAX_RETRY_MS;
-                }
-                Serial.printf("[Network] Backoff: попытка %d, задержка %lu мс\\n",
-                              retryCount, retryDelay);
+                if (retryDelay > NETWORK_MAX_RETRY_MS) retryDelay = NETWORK_MAX_RETRY_MS;
+                Serial.printf("[Network] Backoff: попытка %d, задержка %lu мс\n", retryCount, retryDelay);
             }
         }
         return;
     }
 
-    // Если подключены к Wi-Fi и есть соединение с сервером, проверяем heartbeat
+    // Если всё онлайн — heartbeat sync
     if (millis() - lastHeartbeat >= SERVER_HEARTBEAT) {
         lastHeartbeat = millis();
         if (!syncWithServer()) {
-            // Если не удалось синхронизироваться, считаем, что соединение потеряно
             serverConnected = false;
             retryDelay = NETWORK_BASE_RETRY_MS;
             retryCount = 0;
@@ -273,20 +277,28 @@ bool Network::fetchCommands() {
                     ServerCommand &sc = commandQueue[(cmdHead + cmdCount) % 10];
                     sc.id = cmd["id"];
                     
-                    // 🛑 FIX: Читаем поле "command" (как в бэкенде), с fallback на "type"
+                    // Читаем поле "command" (как в бэкенде), с fallback на "type"
                     sc.type = cmd["command"] | cmd["type"] | "";
 
                     JsonObject p = cmd["payload"];
                     if (p["key"].is<const char*>()) {
                         sc.payloadKey = p["key"].as<String>();
-                        sc.payloadValue = p["value"];
+                        
+                        // ИСПРАВЛЕНИЕ: Проверяем тип значения
+                        if (p["value"].is<float>() || p["value"].is<int>()) {
+                            sc.payloadValue = p["value"].as<float>();
+                            sc.payloadString = ""; // Очищаем строку
+                        } else if (p["value"].is<const char*>()) {
+                            sc.payloadValue = 0.0; // Сбрасываем число
+                            sc.payloadString = p["value"].as<String>(); // Сохраняем строку (для времени)
+                        }
                     }
                     if (p["device"].is<const char*>()) {
                         sc.payloadDevice = p["device"].as<String>();
                         sc.payloadAction = p["action"].as<String>();
                     }
                     
-                    // 🛑 FIX: Явная проверка на SET_SCHEDULE и логирование всего payload
+                    // Явная проверка на SET_SCHEDULE и логирование всего payload
                     if (sc.type == "SET_SCHEDULE" || sc.type == "GET_SCHEDULE") {
                         String jsonStr;
                         serializeJson(p, jsonStr);
@@ -324,10 +336,7 @@ void Network::processPendingCommands() {
                 int devId = doc["deviceId"] | 0;
                 JsonArray slots = doc["slots"];
                 
-                // 🛑 FIX: в ArduinoJson v7 у JsonArray нет метода .is<>()
-                // Проверяем размер массива вместо этого
                 if (devId >= 0 && devId < DEVICE_COUNT && slots.size() > 0) {
-                    // Применяем новые настройки расписания
                     for (size_t i = 0; i < slots.size() && i < SCHEDULE_SLOTS_PER_DEVICE; i++) {
                         JsonObject slot = slots[i];
                         control.settings.schedule[devId].slots[i].enabled = slot["enabled"] | false;
@@ -337,16 +346,11 @@ void Network::processPendingCommands() {
                         control.settings.schedule[devId].slots[i].endM    = slot["endM"] | 0;
                     }
                     
-                    // Сохраняем в NVS
                     storage.saveSettings(control.settings);
                     Serial.println("[Network] ✅ Schedule applied and saved to NVS");
-                    
-                    // Отправляем подтверждение на сервер
                     acknowledgeCommand(cmd.id, true, "Schedule updated successfully");
-                    
                 } else {
-                    Serial.printf("[Network] ❌ Invalid schedule payload: devId=%d, slotsSize=%d\n", 
-                                  devId, slots.size());
+                    Serial.printf("[Network] ❌ Invalid schedule payload: devId=%d, slotsSize=%d\n", devId, slots.size());
                     acknowledgeCommand(cmd.id, false, "Invalid payload structure");
                 }
             } else {
@@ -354,10 +358,46 @@ void Network::processPendingCommands() {
                 acknowledgeCommand(cmd.id, false, "JSON parse error");
             }
         } 
+        else if (cmd.type == "SET_SETTING") {
+            Serial.println("[Network] ⚙️ Applying SET_SETTING...");
+            
+            if (cmd.payloadKey.length() > 0) {
+                String key = cmd.payloadKey;
+                float val = cmd.payloadValue; // Берем значение как float
+                
+                Serial.printf("[Network] Setting %s = %.2f\n", key.c_str(), val);
+
+                // Применяем числовые настройки
+                if (key == "room_temp_threshold_on") control.settings.room_target_on = val;
+                else if (key == "room_temp_threshold_off") control.settings.room_target_off = val;
+                else if (key == "boiler_temp_threshold_on") control.settings.boiler_threshold_on = val;
+                else if (key == "boiler_temp_threshold_off") control.settings.boiler_threshold_off = val;
+                else if (key == "floor_temp_threshold_on") control.settings.floor_threshold_on = val;
+                else if (key == "floor_temp_threshold_off") control.settings.floor_threshold_off = val;
+                else if (key == "accumulator_temp_threshold_on") control.settings.TA_target_on = val;
+                else if (key == "accumulator_temp_threshold_off") control.settings.TA_target_off = val;
+                else if (key == "manual_timeout") control.settings.manual_timeout = (uint16_t)val;
+                
+                // Применяем строковые настройки (время)
+                else if (key == "night_start") {
+                    strncpy(control.settings.night_start, cmd.payloadString.c_str(), sizeof(control.settings.night_start));
+                    control.settings.night_start[sizeof(control.settings.night_start) - 1] = '\0';
+                }
+                else if (key == "night_end") {
+                    strncpy(control.settings.night_end, cmd.payloadString.c_str(), sizeof(control.settings.night_end));
+                    control.settings.night_end[sizeof(control.settings.night_end) - 1] = '\0';
+                }
+                
+                storage.saveSettings(control.settings);
+                Serial.println("[Network] ✅ Setting applied and saved to NVS");
+                acknowledgeCommand(cmd.id, true, "Setting updated successfully");
+            } else {
+                Serial.println("[Network] ❌ Invalid setting payload (no key)");
+                acknowledgeCommand(cmd.id, false, "Invalid payload");
+            }
+        }
         else {
-            Serial.printf("[Network] ⚠️ Unknown command type: '%s' (acknowledging to remove from queue)\n", 
-                          cmd.type.c_str());
-            // Подтверждаем неизвестные команды, чтобы убрать их из очереди сервера
+            Serial.printf("[Network] ⚠️ Unknown command type: '%s' (acknowledging to remove from queue)\n", cmd.type.c_str());
             acknowledgeCommand(cmd.id, false, "Unknown command type");
         }
     }
@@ -414,6 +454,18 @@ bool Network::initTelemetryBuffer() {
         }
         Serial.println("[Network] ✅ LittleFS formatted and mounted");
     }
+    
+    // 🛑 ИСПРАВЛЕНИЕ: Создаем файл данных, если его нет
+    if (!LittleFS.exists(TELEMETRY_DATA_FILE)) {
+        File f = LittleFS.open(TELEMETRY_DATA_FILE, "w");
+        if (f) {
+            f.close();
+            Serial.println("[Network] ✅ Created empty telemetry data file");
+        } else {
+            Serial.println("[Network] ❌ Failed to create telemetry data file");
+        }
+    }
+
     // Load index
     File idxFile = LittleFS.open(TELEMETRY_IDX_FILE, "r");
     if (!idxFile) {
@@ -424,7 +476,7 @@ bool Network::initTelemetryBuffer() {
     } else {
         if (idxFile.size() == sizeof(telIndex)) {
             idxFile.readBytes((char*)&telIndex, sizeof(telIndex));
-            Serial.printf("[Network] 💾 Loaded telemetry index: writeOffset=%u, validCount=%u\\n", telIndex.writeOffset, telIndex.validCount);
+            Serial.printf("[Network] 💾 Loaded telemetry index: writeOffset=%u, validCount=%u\n", telIndex.writeOffset, telIndex.validCount);
         } else {
             Serial.println("[Network] ⚠️ Index file size mismatch, resetting");
             telIndex.writeOffset = 0;
@@ -450,6 +502,21 @@ void Network::saveIndex() {
 
 void Network::storeTelemetry(uint32_t timestamp, const float values[5]) {
     if (!bufferInitialized) return;
+
+    // 🛑 Проверка валидности времени: 2020-01-01 ... 2100-01-01
+    if (timestamp < 1577836800UL || timestamp > 4102444800UL) {
+        Serial.printf("[Network] ⚠️ Invalid timestamp %lu, skip buffering\n", timestamp);
+        return;
+    }
+
+    // 🛑 Проверка переполнения буфера (по TELEMETRY_BUFFER_SIZE из config.h)
+    const size_t recordSize = sizeof(uint32_t) + 5 * sizeof(float); // 24 байта
+    if (telIndex.writeOffset + recordSize > TELEMETRY_BUFFER_SIZE) {
+        Serial.printf("[Network] ⚠️ Telemetry buffer full (used=%u / %u), skip writing\n",
+                      telIndex.writeOffset, (unsigned)TELEMETRY_BUFFER_SIZE);
+        return;
+    }
+
     File dataFile = LittleFS.open(TELEMETRY_DATA_FILE, "a");
     if (!dataFile) {
         Serial.println("[Network] ❌ Failed to open telemetry data file for append");
@@ -462,61 +529,98 @@ void Network::storeTelemetry(uint32_t timestamp, const float values[5]) {
         dataFile.write((const uint8_t*)&values[i], sizeof(float));
     }
     dataFile.close();
-    telIndex.writeOffset += sizeof(uint32_t) + 5 * sizeof(float);
+
+    telIndex.writeOffset += recordSize;
     telIndex.validCount++;
     saveIndex();
-    Serial.printf("[Network] 💾 Stored telemetry record at offset %u\\n", telIndex.writeOffset - (sizeof(uint32_t)+5*sizeof(float)));
+
+    Serial.printf("[Network] 💾 Stored telemetry record at offset %u (records=%u, used=%u, free=%u)\n",
+                  telIndex.writeOffset - recordSize,
+                  telIndex.validCount,
+                  telIndex.writeOffset,
+                  (unsigned)(TELEMETRY_BUFFER_SIZE - telIndex.writeOffset));
 }
 
 void Network::flushTelemetryBuffer() {
     if (!bufferInitialized) return;
+
     File dataFile = LittleFS.open(TELEMETRY_DATA_FILE, "r");
     if (!dataFile) {
         Serial.println("[Network] ⚠️ No telemetry data file to flush");
         return;
     }
+
+    const size_t recordSize = sizeof(uint32_t) + 5 * sizeof(float);
     size_t fileSize = dataFile.size();
-    size_t recordSize = sizeof(uint32_t) + 5 * sizeof(float);
     size_t recordCount = fileSize / recordSize;
+
     if (recordCount == 0) {
         dataFile.close();
         Serial.println("[Network] ℹ️ Telemetry buffer empty");
         return;
     }
-    Serial.printf("[Network] 🔄 Flushing %u telemetry records...\\n", recordCount);
+
+    Serial.printf("[Network] 🔄 Flushing %u telemetry records in batches of 30...\n", recordCount);
+
+    const size_t BATCH_SIZE = 30; // 🛑 30 записей за один HTTP
+    size_t recordsSent = 0;
     uint32_t timestamp;
     float values[5];
-    size_t recordsSent = 0;
+
     while (dataFile.available() >= recordSize) {
-        dataFile.readBytes((char*)&timestamp, sizeof(timestamp));
-        for (int i = 0; i < 5; i++) {
-            dataFile.readBytes((char*)&values[i], sizeof(float));
-        }
-        // Build payload and send
-        String payload = buildTelemetryPayload(timestamp, values);
-        if (!payload.isEmpty()) {
-            HTTPClient http;
-             String telemetryUrl = String("http://") + SERVER_HOST + ":" + SERVER_PORT + "/api/device/telemetry";
-             Serial.printf("[Network] Telemetry URL: %s\\\\n", telemetryUrl.c_str());
-            http.begin(telemetryUrl);
-            http.addHeader("Content-Type", "application/json");
-            http.addHeader("Authorization", "Bearer " DEVICE_TOKEN);
-            int httpResponseCode = http.POST(payload);
-            if (httpResponseCode > 0) {
-                Serial.printf("[Network] 📤 Telemetry sent, HTTP code: %d\\n", httpResponseCode);
-                recordsSent++;
-            } else {
-                Serial.printf("[Network] ❌ HTTP POST failed, error: %s\\n", http.errorToString(httpResponseCode).c_str());
+        // 🛑 Собираем пачку из 30 записей
+        JsonDocument doc;
+        JsonArray arr = doc.to<JsonArray>();
+
+        size_t batchCount = 0;
+        while (batchCount < BATCH_SIZE && dataFile.available() >= recordSize) {
+            dataFile.readBytes((char*)&timestamp, sizeof(timestamp));
+            for (int i = 0; i < 5; i++) {
+                dataFile.readBytes((char*)&values[i], sizeof(float));
             }
-            http.end();
-        } else {
-            Serial.println("[Network] ⚠️ Failed to build telemetry payload");
+
+            JsonObject item = arr.add<JsonObject>();
+            item["timestamp"] = timestamp;
+            item["room_temp"] = values[0];
+            item["boiler_temp"] = values[1];
+            item["floor_temp"] = values[2];
+            item["accumulator_temp"] = values[3];
+            item["outdoor_temp"] = values[4];
+
+            batchCount++;
         }
+
+        if (batchCount == 0) break;
+
+        String payload;
+        serializeJson(doc, payload);
+
+        HTTPClient http;
+        String telemetryUrl = String("http://") + SERVER_HOST + ":" + SERVER_PORT + "/api/device/telemetry";
+        http.begin(telemetryUrl);
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("Authorization", "Bearer " DEVICE_TOKEN);
+        int httpResponseCode = http.POST(payload);
+
+        if (httpResponseCode == HTTP_CODE_OK) {
+            time_t rawtime = (time_t)timestamp;
+            struct tm *timeinfo = gmtime(&rawtime);
+            char timebuf[32];
+            strftime(timebuf, sizeof(timebuf), "%d.%m.%Y %H:%M:%S", timeinfo);
+
+            Serial.printf("[Network] 📤 Telemetry batch sent, HTTP code: %d (last timestamp=%lu, UTC %s)\n",
+                          httpResponseCode, timestamp, timebuf);
+            recordsSent += batchCount;
+        } else {
+            Serial.printf("[Network] ❌ HTTP POST failed, code: %d\n", httpResponseCode);
+            break; // ошибка — прерываем, чтобы не спамить
+        }
+        http.end();
     }
+
     dataFile.close();
-    // If we sent all records successfully, clear the file and reset index
+
     if (recordsSent == recordCount) {
-        // Truncate file by opening for write and closing
         File truncateFile = LittleFS.open(TELEMETRY_DATA_FILE, "w");
         if (!truncateFile) {
             Serial.println("[Network] ❌ Failed to truncate telemetry data file");
@@ -528,18 +632,19 @@ void Network::flushTelemetryBuffer() {
         saveIndex();
         Serial.println("[Network] ✅ Telemetry buffer flushed and cleared");
     } else {
-        Serial.println("[Network] ⚠️ Some records failed to send, keeping buffer for retry");
+        Serial.printf("[Network] ⚠️ Sent %u of %u records, keeping buffer for retry\n",
+                      recordsSent, recordCount);
     }
 }
 
 String Network::buildTelemetryPayload(uint32_t timestamp, const float values[5]) {
     JsonDocument doc;
     doc["timestamp"] = timestamp;
-    doc["room"] = values[0];
-    doc["boiler"] = values[1];
-    doc["floor"] = values[2];
-    doc["accumulator"] = values[3];
-    doc["outdoor"] = values[4];
+    doc["room_temp"] = values[0];
+    doc["boiler_temp"] = values[1];
+    doc["floor_temp"] = values[2];
+    doc["accumulator_temp"] = values[3];
+    doc["outdoor_temp"] = values[4];
     String payload;
     serializeJson(doc, payload);
     return payload;
@@ -642,7 +747,7 @@ bool Network::sendSync(const String& payloadOverride) {
         return false;
     }
     String syncUrl = String("http://") + SERVER_HOST + ":" + SERVER_PORT + "/api/device/sync";
-    Serial.printf("[Network] Sync URL: %s\\\\n", syncUrl.c_str());
+    Serial.printf("[Network] Sync URL: %s\n", syncUrl.c_str());
     HTTPClient http;
     http.begin(syncUrl);
     http.addHeader("Content-Type", "application/json");
@@ -650,10 +755,19 @@ bool Network::sendSync(const String& payloadOverride) {
     int httpResponseCode = http.POST(payload);
     bool success = false;
     if (httpResponseCode > 0) {
-        Serial.printf("[Network] 📤 Sync sent, HTTP code: %d\\\\n", httpResponseCode);
+        // Вывод времени device_time в читаемом формате (UTC+9)
+        time_t rawtime = (time_t)(timekeeper.getUnixTimestamp() ); // UTC+9   + 9 * 3600
+        struct tm *timeinfo = gmtime(&rawtime);
+        char timebuf[32];
+        strftime(timebuf, sizeof(timebuf), "%d.%m.%Y %H:%M:%S", timeinfo);
+
+        Serial.printf("[Network] 📤 Sync sent, HTTP code: %d (device_time=%lu, local %s)\n",
+                      httpResponseCode,
+                      timekeeper.getUnixTimestamp(),
+                      timebuf);
         success = true;
     } else {
-        Serial.printf("[Network] ❌ HTTP POST failed, error: %s\\\\n", http.errorToString(httpResponseCode).c_str());
+        Serial.printf("[Network] ❌ HTTP POST failed, error: %s\n", http.errorToString(httpResponseCode).c_str());
     }
     http.end();
     return success;

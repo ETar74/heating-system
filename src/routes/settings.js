@@ -1,6 +1,4 @@
 // src/routes/settings.js
-// /api/settings — чтение и изменение настроек системы
-
 const express = require('express');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 const { validateSetting } = require('../lib/settingsSchema');
@@ -11,7 +9,13 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
 
   // Middleware: проверяет key/value ДО того, как дойдёт до записи
   const validateSettingParam = (req, res, next) => {
-    const validation = validateSetting(req.params.key, (req.body || {}).value);
+    let val = (req.body || {}).value;
+    if (val !== undefined && val !== null && val !== '') {
+       const num = Number(val);
+       if (!isNaN(num)) val = num;
+    }
+    
+    const validation = validateSetting(req.params.key, val);
     if (!validation.valid) {
       return res.status(400).json({ error: validation.error });
     }
@@ -27,12 +31,25 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
     }
     for (const param of parameters) {
       if (!param || !param.key || param.value === undefined) continue;
-      const v = validateSetting(param.key, param.value);
+      let val = param.value;
+      const num = Number(val);
+      if (!isNaN(num)) val = num;
+      
+      const v = validateSetting(param.key, val);
       if (!v.valid) {
         return res.status(400).json({ error: v.error });
       }
     }
     next();
+  };
+
+  // Вспомогательная функция для отправки WebSocket-уведомлений
+  const notifyUsers = (data) => {
+    if (typeof broadcast === 'function') {
+      broadcast('settings_updated', data); // Вызываем переданную функцию
+    } else {
+      console.warn('⚠️ broadcast function is not defined in settings route');
+    }
   };
 
   router.get('/', authenticateToken, async (req, res) => {
@@ -84,7 +101,7 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
     }
   });
 
-  // Одна настройка: валидация -> проверка онлайна -> команда ESP32 + кэш
+  // Одна настройка
   router.put(
     '/:key',
     authenticateToken,
@@ -110,7 +127,7 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
           },
         });
 
-        // Оптимистичное обновление кэша (UI сразу покажет новое значение)
+        // Оптимистичное обновление кэша
         const cache = await prisma.deviceCache.findFirst({ orderBy: { lastSync: 'desc' } });
         let oldStringValue = null;
         if (cache && cache.settings && key in deserialize(cache.settings)) {
@@ -123,16 +140,14 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
           });
         }
 
-        // Обратная совместимость: старая таблица Parameter
+        // Обратная совместимость
         try {
           await prisma.parameter.upsert({
             where: { key },
             update: { value: String(safeValue) },
             create: { key, value: String(safeValue) },
           });
-        } catch (e) {
-          // параметра может не быть в старой таблице — не критично
-        }
+        } catch (e) {}
 
         await prisma.event.create({
           data: {
@@ -144,7 +159,8 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
           },
         });
 
-        broadcastToUsers({ type: 'settings_updated' });
+        // ИСПРАВЛЕНИЕ: Вызываем функцию broadcast
+        notifyUsers({ type: 'settings_updated' });
 
         res.json({
           success: true,
@@ -158,7 +174,7 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
     }
   );
 
-  // Пакетное изменение: валидация -> проверка онлайна -> N команд ESP32 + кэш
+  // Пакетное изменение
   router.put(
     '/',
     authenticateToken,
@@ -179,7 +195,10 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
 
         for (const param of parameters) {
           if (!param || !param.key || param.value === undefined) continue;
-          const safeValue = Number(param.value);
+          
+          let safeValue = param.value;
+          const num = Number(safeValue);
+          if (!isNaN(num)) safeValue = num;
 
           await prisma.command.create({
             data: {
@@ -202,9 +221,7 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
                 description: param.description || '',
               },
             });
-          } catch (e) {
-            // не критично
-          }
+          } catch (e) {}
         }
 
         if (cache && cacheSettings) {
@@ -221,9 +238,10 @@ module.exports = function createSettingsRoutes({ prisma, broadcast, isDeviceOnli
           },
         });
 
-        broadcastToUsers({ type: 'settings_updated' });
+        notifyUsers({ type: 'settings_updated' });
         res.json({ message: 'Settings updated' });
       } catch (error) {
+        console.error('Error updating setting:', error);
         res.status(500).json({ error: error.message });
       }
     }

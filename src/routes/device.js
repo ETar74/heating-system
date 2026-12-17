@@ -47,15 +47,23 @@ module.exports = function createDeviceRoutes({ prisma, broadcast, authenticateDe
     }
   });
 
-  // РЎС‚Р°СЂС‹Р№ СЌРЅРґРїРѕРёРЅС‚ С‚РµР»РµРјРµС‚СЂРёРё (Р°РІС‚РѕСЂРёР·Р°С†РёСЏ СѓСЃС‚СЂРѕР№СЃС‚РІР°)
+   // Старый эндпоинт телеметрии (авторизация устройства)
+  // Старый эндпоинт телеметрии (авторизация устройства)
   router.post('/telemetry', authenticateDevice, async (req, res) => {
     try {
-      const { serialNumber, data } = req.body || {};
+      let payload = req.body || {};
 
-      if (!serialNumber || typeof data !== 'object' || data === null) {
-        return res.status(400).json({ error: 'РќСѓР¶РЅС‹ РїРѕР»СЏ serialNumber Рё data (РѕР±СЉРµРєС‚)' });
-      }
+      // 🛑 Поддержка массива (пачка от ESP32) и одиночного объекта
+      const items = Array.isArray(payload) ? payload : [payload];
 
+      // Определяем serialNumber (если массив — берём из первого элемента, или из body)
+      const serialNumber =
+        req.body?.serialNumber ||
+        req.body?.deviceId ||
+        items[0]?.deviceId ||
+        'ESP32-001';
+
+      // Ищем/создаём устройство
       let device = await prisma.device.findUnique({
         where: { serialNumber },
       });
@@ -76,19 +84,38 @@ module.exports = function createDeviceRoutes({ prisma, broadcast, authenticateDe
         });
       }
 
-      for (const [parameter, value] of Object.entries(data)) {
-        await prisma.telemetry.create({
-          data: {
-            deviceId: device.id,
-            parameter,
-            value: String(value),
-          },
-        });
+      // 🛑 Сохраняем все записи (каждую — как набор параметров с timestamp)
+      for (const item of items) {
+        // Определяем timestamp
+        let finalTimestamp = new Date();
+        if (item.timestamp && item.timestamp > 1000000000) {
+          finalTimestamp = new Date(item.timestamp * 1000);
+        } else {
+          console.log(`⚠️ Invalid timestamp from ESP32: ${item.timestamp}. Using server time.`);
+        }
+
+        // Сохраняем все параметры, кроме служебных
+        const skipKeys = ['timestamp', 'serialNumber', 'deviceId'];
+        const entries = Object.entries(item).filter(([key]) => !skipKeys.includes(key));
+
+        for (const [parameter, value] of entries) {
+          await prisma.telemetry.create({
+            data: {
+              deviceId: device.id,
+              parameter,
+              value: String(value),
+              timestamp: finalTimestamp,
+            },
+          });
+        }
       }
 
-      broadcastToUsers({ type: 'telemetry_updated', data });
-      res.json({ success: true });
+      if (req.broadcastToUsers) {
+        req.broadcastToUsers({ type: 'telemetry_updated', data: items });
+      }
+      res.json({ success: true, count: items.length });
     } catch (error) {
+      console.error('❌ Error in /telemetry:', error);
       res.status(500).json({ error: error.message });
     }
   });

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../api';
 import './TempWidget.css';
 
-function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, max = 30, accentColor = '#3498db', online = true }) {  // FIX-2026-12-06: online-status
+function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, max = 30, accentColor = '#3498db', online = true }) {
   const [currentValue, setCurrentValue] = useState(null);
   const [targetValue, setTargetValue] = useState(null);
   const [thresholdOn, setThresholdOn] = useState(null);
@@ -14,7 +14,7 @@ function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, m
     loadSettings();
     loadCurrentValue();
     
-    const interval = setInterval(loadCurrentValue, 30000); // каждые 30 секунд
+    const interval = setInterval(loadCurrentValue, 30000);
     return () => clearInterval(interval);
   }, [paramKey]);
 
@@ -63,15 +63,13 @@ function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, m
 
   // ===== ДИНАМИЧЕСКИЙ РАСЧЁТ ШКАЛЫ =====
   
-  // Собрать все доступные значения
   const availableValues = [
     currentValue,
     targetValue,
     thresholdOn,
     thresholdOff
-  ].filter(v => v !== null && v !== undefined && !isNaN(v) && v > -127); // Игнорируем -127 при построении шкалы
+  ].filter(v => v !== null && v !== undefined && !isNaN(v) && v > -127);
 
-  // Вычислить динамическую шкалу
   let scaleMin, scaleMax;
 
   if (availableValues.length > 0) {
@@ -79,10 +77,8 @@ function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, m
     const maxVal = Math.max(...availableValues);
     const range = maxVal - minVal;
     
-    // Дельта = 20% от диапазона
     let delta = range * 0.2;
     
-    // Если дельта слишком маленькая (< 1), установить минимум 1
     if (delta < 1) {
       delta = 1.5;
     }
@@ -90,12 +86,10 @@ function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, m
     scaleMin = minVal - delta;
     scaleMax = maxVal + delta;
   } else {
-    // Дефолтный диапазон если нет данных
     scaleMin = min;
     scaleMax = max;
   }
 
-  // Вычисляем позиции в процентах
   const range = scaleMax - scaleMin;
   const currentPos = (currentValue !== null && currentValue > -127) 
     ? Math.max(0, Math.min(100, ((currentValue - scaleMin) / range) * 100)) 
@@ -110,19 +104,21 @@ function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, m
     ? Math.max(0, Math.min(100, ((thresholdOff - scaleMin) / range) * 100)) 
     : null;
 
-  // Флаги неисправности
   const isSensorFaulty = currentValue !== null && currentValue <= -127;
-  const offline = online === false; // FIX-2026-12-06: ESP32 выключен/офлайн
-  const hasNoData = offline || currentValue === null || isSensorFaulty; // Считаем ошибкой и полное отсутствие данных
+  const offline = online === false;
+  const hasNoData = offline || currentValue === null || isSensorFaulty;
 
   const getValueColor = () => {
-    if (hasNoData) return '#e74c3c'; // Красный для ошибки
+    if (hasNoData) return '#e74c3c';
     if (thresholdOn !== null && currentValue < thresholdOn) return '#3498db';
     if (thresholdOff !== null && currentValue > thresholdOff) return '#e74c3c';
     return '#27ae60';
   };
 
   const hasThresholds = thresholdOn !== null && thresholdOff !== null;
+  
+  // Проверяем, является ли режим "охлаждением" (включение > выключения)
+  const isCoolingMode = hasThresholds && thresholdOn > thresholdOff;
 
   if (loading) {
     return (
@@ -182,13 +178,13 @@ function TempWidget({ paramKey, title, subtitle, icon, unit = '°C', min = 15, m
           {/* Слайдер-трек */}
           <div className="widget-track-wrapper">
             <div className="widget-track">
-              {/* Зона гистерезиса */}
+              {/* Зона гистерезиса (ИСПРАВЛЕНО + ДОБАВЛЕН РЕЖИМ ОХЛАЖДЕНИЯ) */}
               {hasThresholds && (
                 <div 
-                  className="widget-hysteresis-zone"
+                  className={`widget-hysteresis-zone ${isCoolingMode ? 'cooling-mode' : ''}`}
                   style={{
-                    left: `${thresholdOnPos}%`,
-                    width: `${thresholdOffPos - thresholdOnPos}%`
+                    left: `${Math.min(thresholdOnPos, thresholdOffPos)}%`,
+                    width: `${Math.abs(thresholdOffPos - thresholdOnPos)}%`
                   }}
                 />
               )}

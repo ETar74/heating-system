@@ -6,6 +6,7 @@ import './Dashboard.css';
 import TempWidget from '../components/TempWidget';
 import StatusBar from '../components/StatusBar'; // FIX-2026-12-06
 import { canControlDevices } from '../utils/permissions';
+import HeatingScheme from '../components/HeatingScheme';
 
 function Dashboard() {
   const navigate = useNavigate();
@@ -340,6 +341,12 @@ function Dashboard() {
             />
           </div>
         </div>
+      </div>
+      
+      {/* 🔥 Визуализация схемы отопления */}
+      <div className="section">
+        <h2 className="section-title">🔥 Схема отопления</h2>
+        <HeatingScheme deviceStatus={device.deviceStatus || {}} />
       </div>
 
       {/* Улица — очень маленькая карточка (size-xs) */}

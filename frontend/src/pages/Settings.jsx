@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
 import api from '../api';
 import './Settings.css';
-import { canEditSettings } from '../utils/permissions';
 import ScheduleSection from './ScheduleSection';
-import StatusBar from '../components/StatusBar'; // FIX-2026-12-06
+import StatusBar from '../components/StatusBar';
 
 function Settings() {
   const [settings, setSettings] = useState([]);
@@ -17,16 +16,32 @@ function Settings() {
   const [ntpSynced, setNtpSynced] = useState(null);
   const [serverOnline, setServerOnline] = useState(false);
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-  const canEdit = canEditSettings(user.role);
+  const userString = localStorage.getItem('user');
+  let userObj = {};
+  try {
+    userObj = JSON.parse(userString || '{}');
+  } catch (e) {
+    console.error("Ошибка чтения user из localStorage", e);
+  }
+
+  // Ищем роль везде, где она может быть
+  let userRole = '';
+  if (userObj.role) userRole = userObj.role;
+  else if (userObj.user && userObj.user.role) userRole = userObj.user.role;
+  else if (userObj.roleName) userRole = userObj.roleName;
+
+  userRole = String(userRole).toUpperCase();
+  
+  // Жесткая проверка прав
+  const isAdmin = userRole === 'ADMIN';
+  const isOperator = userRole === 'OPERATOR';
+  const canEdit = isAdmin || isOperator; 
 
   useEffect(() => {
     loadSettings();
     loadDeviceStatus();
 
-    //    10 
     const statusInterval = setInterval(loadDeviceStatus, 10000);
-
     return () => clearInterval(statusInterval);
   }, []);
 
@@ -35,7 +50,7 @@ function Settings() {
       const response = await api.get('/settings/can-edit');
       setDeviceOnline(response.data.canEdit);
       setLastSync(response.data.lastSync);
-      // FIX-2026-12-06: время ESP32 и статус NTP
+      
       const dev = await api.get('/device/status');
       setDeviceTime(dev.data.deviceTime);
       setNtpSynced(!!dev.data.ntpSynced);
@@ -56,7 +71,7 @@ function Settings() {
       setOriginalValues(orig);
     } catch (error) {
       console.error('Error loading settings:', error);
-      showMessage('error', '  ');
+      showMessage('error', 'Ошибка загрузки настроек');
     } finally {
       setLoading(false);
     }
@@ -74,7 +89,7 @@ function Settings() {
 
   const startEdit = (key) => {
     if (!deviceOnline) {
-      showMessage('error', '  :  ESP32 ');
+      showMessage('error', 'ESP32 не в сети. Редактирование запрещено');
       return;
     }
     setEditMode(prev => ({ ...prev, [key]: true }));
@@ -89,17 +104,17 @@ function Settings() {
 
   const saveParam = async (key, value) => {
     if (!deviceOnline) {
-      showMessage('error', '  :  ESP32 ');
+      showMessage('error', 'ESP32 не в сети. Сохранение запрещено');
       return;
     }
     try {
       await api.put(`/settings/${key}`, { value });
-      showMessage('success', '');
+      showMessage('success', 'Настройка сохранена');
       setEditMode(prev => ({ ...prev, [key]: false }));
       setOriginalValues(prev => ({ ...prev, [key]: value }));
     } catch (error) {
       console.error('Error saving setting:', error);
-      showMessage('error', ' ');
+      showMessage('error', 'Ошибка сохранения');
     }
   };
 
@@ -110,50 +125,50 @@ function Settings() {
   };
 
   const groups = [
-  {
-    name: '🏠 Помещение',
-    description: 'Контроль температуры в доме. Целевая температура рассчитывается как среднее значение порога включения и выключения',
-    params: [
-      { key: 'room_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 0.5 },
-      { key: 'room_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 0.5 },
-    ]
-  },
-  {
-    name: ' Котёл',
-    description: 'Защита от перегрева (охлаждение). Целевая температура рассчитывается как среднее значение порога включения и выключения',
-    params: [
-      { key: 'boiler_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 1 },
-      { key: 'boiler_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 1 },
-    ]
-  },
-  {
-    name: '💧 Тёплые полы',
-    description: 'Температура тёплых полов. Целевая температура рассчитывается как среднее значение порога включения и выключения',
-    params: [
-      { key: 'floor_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 1 },
-      { key: 'floor_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 1 },
-    ]
-  },
-  {
-    name: '🔋 Теплоаккумулятор (электрокотёл)',
-    description: 'Температура воды в теплоаккумуляторе. Целевая температура рассчитывается как среднее значение порога включения и выключения',
-    params: [
-      { key: 'accumulator_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 1 },
-      { key: 'accumulator_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 1 },
-    ]
-  },
-  {
-    name: '🌙 Режимы',
-    description: 'Ночной и дневной режимы',
-    params: [
-      { key: 'night_start', label: 'Ночной режим начало', unit: '', type: 'time' },
-      { key: 'night_end', label: 'Ночной режим конец', unit: '', type: 'time' },
-    ]
-  }
-];
+    {
+      name: '🏠 Помещение',
+      description: 'Контроль температуры в доме. Целевая температура рассчитывается как среднее значение порога включения и выключения',
+      params: [
+        { key: 'room_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 0.5 },
+        { key: 'room_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 0.5 },
+      ]
+    },
+    {
+      name: '🔥 Котёл',
+      description: 'Защита от перегрева (охлаждение). Целевая температура рассчитывается как среднее значение порога включения и выключения',
+      params: [
+        { key: 'boiler_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 1 },
+        { key: 'boiler_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 1 },
+      ]
+    },
+    {
+      name: '💧 Тёплые полы',
+      description: 'Температура тёплых полов. Целевая температура рассчитывается как среднее значение порога включения и выключения',
+      params: [
+        { key: 'floor_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 1 },
+        { key: 'floor_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 1 },
+      ]
+    },
+    {
+      name: '🔋 Теплоаккумулятор (электрокотёл)',
+      description: 'Температура воды в теплоаккумуляторе. Целевая температура рассчитывается как среднее значение порога включения и выключения',
+      params: [
+        { key: 'accumulator_temp_threshold_on', label: 'Порог включения', unit: '°C', type: 'number', step: 1 },
+        { key: 'accumulator_temp_threshold_off', label: 'Порог выключения', unit: '°C', type: 'number', step: 1 },
+      ]
+    },
+    {
+      name: '🌙 Режимы',
+      description: 'Ночной и дневной режимы',
+      params: [
+        { key: 'night_start', label: 'Ночной режим начало', unit: '', type: 'time' },
+        { key: 'night_end', label: 'Ночной режим конец', unit: '', type: 'time' },
+      ]
+    }
+  ];
 
   if (loading) {
-    return <div className="settings-page">...</div>;
+    return <div className="settings-page">Загрузка...</div>;
   }
 
   return (
@@ -168,18 +183,17 @@ function Settings() {
         />
       </div>
 
-      {/*     */}
       {!deviceOnline && (
         <div className="settings-lock-banner">
           🔒 <strong>Настройки заблокированы</strong>
           <div className="lock-banner-text">
-             ESP32 .
+            ESP32 не в сети.
             {lastSync
-              ? `  : ${new Date(lastSync).toLocaleString('ru-RU')}`
-              : '   .'}
+              ? ` Последняя связь: ${new Date(lastSync).toLocaleString('ru-RU')}`
+              : ' Нет данных о связи.'}
           </div>
           <div className="lock-banner-hint">
-                   .
+            Изменение настроек временно недоступно.
           </div>
         </div>
       )}
@@ -190,7 +204,7 @@ function Settings() {
         </div>
       )}
 
-      <ScheduleSection deviceOnline={deviceOnline} showMessage={showMessage}/>
+      <ScheduleSection deviceOnline={deviceOnline} showMessage={showMessage} />
 
       <div className="settings-groups">
         {groups.map((group, groupIndex) => (
@@ -203,8 +217,8 @@ function Settings() {
             <table className="settings-table">
               <thead>
                 <tr>
-                  <th></th>
-                  <th></th>
+                  <th>Параметр</th>
+                  <th>Значение</th>
                   <th></th>
                 </tr>
               </thead>
@@ -245,30 +259,34 @@ function Settings() {
                               <button
                                 className="btn-icon btn-save"
                                 onClick={() => saveParam(param.key, value)}
-                                title=""
+                                title="Сохранить"
                               >
-                                💾                              </button>
+                                💾
+                              </button>
                               <button
                                 className="btn-icon btn-cancel"
                                 onClick={() => cancelEdit(param.key)}
-                                title=""
+                                title="Отмена"
                               >
-                                ❌                              </button>
+                                ❌
+                              </button>
                             </div>
                           ) : (
                             <button
                               className="btn-icon btn-edit"
                               onClick={() => startEdit(param.key)}
-                              title=""
+                              title="Редактировать"
                             >
-                              ✏️                            </button>
+                              ✏️
+                            </button>
                           )
                         ) : !deviceOnline ? (
-                          <span className="locked-indicator" title=":  ">
-                            🔒                          </span>
+                          <span className="locked-indicator" title="Устройство не в сети">
+                            🔒
+                          </span>
                         ) : (
                           <span style={{ color: '#95a5a6', fontSize: '0.8rem' }}>
-                             
+                            Нет прав
                           </span>
                         )}
                       </td>
@@ -285,8 +303,3 @@ function Settings() {
 }
 
 export default Settings;
-
-
-
-
-

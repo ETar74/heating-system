@@ -118,7 +118,9 @@ app.use(express.json({ limit: '500kb' }));
 
 // Логирование запросов
 app.use((req, res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+  // Логируем URL и тело запроса (если оно есть)
+  const bodyStr = req.body && Object.keys(req.body).length > 0 ? ` Body: ${JSON.stringify(req.body)}` : '';
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}${bodyStr}`);
   next();
 });
 
@@ -144,7 +146,12 @@ const bot = initTelegramBot({ prisma });
 app.use('/api/auth', createAuthRoutes({ prisma }));
 app.use('/api/users', createUsersRoutes({ prisma, bot }));
 app.use('/api/telemetry', createTelemetryRoutes({ prisma }));
-app.use('/api/settings', createSettingsRoutes({ prisma, isDeviceOnline, requireDeviceOnline }));
+app.use('/api/settings', createSettingsRoutes({ 
+  prisma, 
+  isDeviceOnline, 
+  requireDeviceOnline,
+  broadcast: broadcastToUsers // <--- ПЕРЕДАЕМ ФУНКЦИЮ ЗДЕСЬ
+}));
 app.use('/api/events', createEventsRoutes({ prisma }));
 app.use('/api/commands', createCommandsRoutes({ prisma, authenticateDevice }));
 app.use('/api/device', createDeviceRoutes({ prisma, authenticateDevice, isDeviceOnline }));

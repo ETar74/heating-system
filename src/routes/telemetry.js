@@ -14,7 +14,6 @@ module.exports = function createTelemetryRoutes({ prisma }) {
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
 
-      // Сначала кэш DeviceCache (данные от ESP32)
       const cache = await prisma.deviceCache.findFirst({
         orderBy: { lastSync: 'desc' },
       });
@@ -31,7 +30,6 @@ module.exports = function createTelemetryRoutes({ prisma }) {
         return res.json(latest);
       }
 
-      // Fallback: старая таблица telemetry
       const telemetry = await prisma.telemetry.findMany({
         orderBy: { timestamp: 'desc' },
         take: 100,
@@ -52,15 +50,78 @@ module.exports = function createTelemetryRoutes({ prisma }) {
 
   router.get('/history', authenticateToken, async (req, res) => {
     try {
-      const { parameter } = req.query;
-      const hours = Math.min(Math.max(parseFloat(req.query.hours) || 24, 1), 24 * 365);
-      const limit = Math.min(parseInt(req.query.limit, 10) || 20000, 50000);
-      const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+      const { parameter, from, to, groupBy } = req.query;
 
-      const where = { timestamp: { gte: since } };
+      const parseTime = (v) => {
+        if (!v) return null;
+        const n = Number(v);
+        if (!Number.isNaN(n) && n > 1000000000) return new Date(n * 1000);
+        const d = new Date(v);
+        if (!Number.isNaN(d.getTime())) return d;
+        return null;
+      };
+
+      const fromDate = parseTime(from);
+      const toDate = parseTime(to);
+
+      const hours = Math.min(Math.max(parseFloat(req.query.hours) || 24, 1), 24 * 365 * 3);
+      const since = fromDate || new Date(Date.now() - hours * 60 * 60 * 1000);
+      const until = toDate || new Date();
+
+      const where = { timestamp: { gte: since, lte: until } };
       if (parameter) where.parameter = parameter;
 
-      // desc + take — берём НЕдавние строки, затем разворачиваем обратно
+      const groupByMap = {
+        '1m': 60,
+        '5m': 300,
+        '15m': 900,
+        '1h': 3600,
+        '1d': 86400,
+      };
+      const bucketSec = groupByMap[groupBy];
+
+      if (bucketSec) {
+        const sinceMs = since.getTime();
+        const untilMs = until.getTime();
+        const bucketMs = bucketSec * 1000;
+
+        // 🛑 timestamp в базе — число (unix ms), поэтому делим его на bucketMs
+        const rows = await prisma.$queryRawUnsafe(
+          `
+          SELECT 
+            (CAST(timestamp AS INTEGER) / ${bucketMs}) * ${bucketMs} AS bucket,
+            parameter,
+            AVG(CAST(value AS REAL)) AS avg_value,
+            MIN(CAST(value AS REAL)) AS min_value,
+            MAX(CAST(value AS REAL)) AS max_value,
+            COUNT(*) AS cnt
+          FROM Telemetry
+          WHERE timestamp >= ? AND timestamp <= ?
+            ${parameter ? 'AND parameter = ?' : ''}
+          GROUP BY bucket, parameter
+          ORDER BY bucket ASC
+          `,
+          ...[
+            sinceMs,
+            untilMs,
+            ...(parameter ? [parameter] : []),
+          ]
+        );
+
+        const result = rows.map((r) => ({
+          timestamp: new Date(Number(r.bucket)).toISOString(),
+          parameter: r.parameter,
+          value: String(r.avg_value),
+          min: Number(r.min_value),
+          max: Number(r.max_value),
+          count: Number(r.cnt),
+        }));
+
+        return res.json(result);
+      }
+
+      const limit = Math.min(parseInt(req.query.limit, 10) || 200000, 500000);
+
       const telemetry = await prisma.telemetry.findMany({
         where,
         orderBy: { timestamp: 'desc' },
@@ -70,6 +131,7 @@ module.exports = function createTelemetryRoutes({ prisma }) {
 
       res.json(telemetry);
     } catch (error) {
+      console.error('Error in /api/telemetry/history:', error);
       res.status(500).json({ error: error.message });
     }
   });

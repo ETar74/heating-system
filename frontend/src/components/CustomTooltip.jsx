@@ -1,4 +1,4 @@
-function CustomTooltip({ active, payload, label, targetParams = {}, paramInfo = {} }) {
+function CustomTooltip({ active, payload, label, thresholdParams = {}, paramInfo = {} }) {
   if (!active || !payload || !payload.length) return null;
   
   const dataPoint = payload[0]?.payload;
@@ -15,13 +15,13 @@ function CustomTooltip({ active, payload, label, targetParams = {}, paramInfo = 
       })
     : label;
   
-  // Собираем все параметры, добавляем target и СОРТИРУЕМ по убыванию
+  // Собираем все параметры, добавляем порог выключения и СОРТИРУЕМ по убыванию
   const allParams = Object.keys(dataPoint)
-    .filter(key => key !== 'time' && key !== 'timestamp' && !key.includes('_target'))
+    .filter(key => key !== 'time' && key !== 'timestamp' && !key.includes('_target') && !key.includes('_threshold'))
     .map(key => ({
       key,
       value: dataPoint[key],
-      target: targetParams[key],
+      threshold: thresholdParams[key], // <--- Теперь берем из thresholdParams
       info: paramInfo[key] || { name: key, color: '#999' }
     }))
     .filter(item => item.value !== undefined)
@@ -54,9 +54,9 @@ function CustomTooltip({ active, payload, label, targetParams = {}, paramInfo = 
         // Проверка неисправного датчика (-127°C)
         const isFaulty = typeof param.value === 'number' && param.value <= -127;
         
-        // Вычисляем дельту (только если датчик исправен)
-        const delta = (!isFaulty && param.target !== undefined) 
-          ? param.value - param.target 
+        // Вычисляем дельту (только если датчик исправен и есть порог)
+        const delta = (!isFaulty && param.threshold !== undefined) 
+          ? param.value - param.threshold 
           : null;
         const deltaSign = delta > 0 ? '+' : '';
         
@@ -135,7 +135,7 @@ function CustomTooltip({ active, payload, label, targetParams = {}, paramInfo = 
                       : param.value}°C
                   </span>
                   
-                  {/* Дельта в скобках (если есть target) */}
+                  {/* Дельта в скобках (если есть порог) */}
                   {delta !== null && (
                     <span style={{ 
                       fontWeight: 500, 

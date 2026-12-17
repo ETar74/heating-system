@@ -45,6 +45,7 @@
 #define NETWORK_MAX_RETRY_MS         300000    // Максимальная задержка (5 минут)
 #define NETWORK_RETRY_MULTIPLIER     2.0       // Множитель экспоненциального роста
 #define NETWORK_MAX_RETRIES          12        // Макс. кол-во ретраев перед сбросом (5+10+20+40+80+160+300... ≈ 25 мин)
+#define TELEMETRY_BUFFER_SIZE   (300 * 1024)  // 300 КБ
 
 // ===== Роли датчиков =====
 enum SensorRole {
@@ -122,8 +123,8 @@ struct SystemSettings {
     float TA_target_on         = 64.0;
     float TA_target_off        = 66.0;
     uint16_t manual_timeout    = 30;
-    char night_start[6] = "22:00";
-    char night_end[6]   = "06:00";
+    char night_start[6] = "23:00";
+    char night_end[6]   = "07:00";
 
     // Расписание по устройствам
     DeviceSchedule schedule[DEVICE_COUNT];
