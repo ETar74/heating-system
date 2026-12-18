@@ -12,3 +12,10 @@ uploads/
 backup_*
 chat.md
 *.err
+
+# local data & secrets
+data/
+env
+*.db
+*.db-*
+*.bak
