@@ -19,9 +19,15 @@ class AlarmEngine {
   }
 
   async check() {
-    const cache = await this.prisma.deviceCache.findFirst({
-      orderBy: { lastSync: 'desc' },
-    });
+    let cache = null;
+    try {
+      cache = await this.prisma.deviceCache.findFirst({
+        orderBy: { lastSync: 'desc' },
+      });
+    } catch (e) {
+      console.error('AlarmEngine.check DB error:', e.message);
+      return;
+    }
 
     const alarms = [];
 

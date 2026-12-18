@@ -26,7 +26,7 @@ const createCommandsRoutes = require('./src/routes/commands');
 const createDeviceRoutes = require('./src/routes/device');
 const createOtaRoutes = require('./src/routes/ota');
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
 
 const { isDeviceOnline, requireDeviceOnline } = createOnlineChecker(prisma);
 
