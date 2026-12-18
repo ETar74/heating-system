@@ -8,7 +8,7 @@ const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3000').repla
 const API_URL = `${API_BASE}/api`;
 
 // Адрес WebSocket: тот же host/port, что и API (http → ws, https → wss)
-export const WS_URL = API_BASE.replace(/^http/, 'ws');
+export const WS_URL = API_BASE.replace(/^http/, 'ws') + '/ws';
 
 const api = axios.create({
   baseURL: API_URL
