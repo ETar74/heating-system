@@ -5,10 +5,14 @@ function StatusBar({ serverOnline, deviceOnline, deviceTime, ntpSynced }) {
   const fmtTime = () => {
     if (!deviceTime) return '—';
     const d = new Date(Number(deviceTime) * 1000);
-    const pad = (n) => String(n).padStart(2, '0');
-    // FIX-2026-12-06: показываем РОВНО то значение, что транслирует ESP32
-    // (getUTC* — без сдвига на часовой пояс браузера)
-    return `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+    return d.toLocaleString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Yakutsk',
+    });
   };
 
   const timeCls = deviceTime ? (ntpSynced ? 'connected' : 'disconnected') : 'disconnected';
