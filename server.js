@@ -198,5 +198,6 @@ const PORT = process.env.PORT || 3000;
 // '0.0.0.0' означает "слушать запросы отовсюду, а не только с этого компьютера"
 server.listen(PORT, '0.0.0.0', async () => {
   console.log(`🚀 Server + WebSocket running on port ${PORT} (доступен в локальной сети)`);
+  await prisma.$queryRawUnsafe('PRAGMA busy_timeout = 5000;');
   await initializeDatabase(prisma);
 });
